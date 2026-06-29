@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Rive Engine Test</title>
+  <script src="https://unpkg.com/@rive-app/webgl2@2.34.0"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; padding: 24px; background: #0f0f0f; color: #eee; }
+    h1 { margin: 0 0 4px; font-size: 18px; font-weight: 600; }
+    .sub { color: #888; font-size: 13px; margin-bottom: 20px; }
+    .row { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; align-items: center; }
+    input[type=text], select { flex: 1; min-width: 240px; padding: 8px 10px; background: #1a1a1a; border: 1px solid #333; color: #eee; border-radius: 4px; font: inherit; }
+    input[type=file] { color: #aaa; }
+    button { padding: 8px 14px; background: #2a6df4; border: 0; color: white; border-radius: 4px; font: inherit; cursor: pointer; }
+    button.secondary { background: #2a2a2a; }
+    button:hover { filter: brightness(1.15); }
+    .stage { background: #fff; border-radius: 6px; padding: 16px; display: flex; align-items: center; justify-content: center; margin-top: 8px; }
+    .stage.dark { background: #1a1a1a; }
+    #canvas { width: 100%; max-width: 800px; height: 480px; display: block; }
+    .controls { display: flex; gap: 12px; align-items: center; margin-top: 12px; color: #aaa; font-size: 13px; flex-wrap: wrap; }
+    .controls label { display: flex; align-items: center; gap: 6px; }
+    .status { margin-top: 10px; font-size: 12px; color: #777; min-height: 16px; }
+    .err { color: #ff7070; }
+    a { color: #6ab0ff; }
+  </style>
+</head>
+<body>
+  <h1>Rive Engine Test</h1>
+  <div class="sub">
+    Drop a .riv file or paste a direct URL. Default sample loaded below.
+    Grab more from <a href="https://rive.app/community/" target="_blank">rive.app/community</a> — open a file, "Use this Rive", right-click "Copy .riv URL" (or download).
+  </div>
+
+  <div class="row">
+    <input type="text" id="url" value="https://cdn.rive.app/animations/vehicles.riv" placeholder="Direct URL to a .riv file" />
+    <button id="loadUrl">Load URL</button>
+  </div>
+  <div class="row">
+    <input type="file" id="file" accept=".riv" />
+    <select id="artboard"><option value="">(default artboard)</option></select>
+    <select id="sm"><option value="">(no state machine)</option></select>
+    <button class="secondary" id="bgToggle">Toggle bg</button>
+  </div>
+
+  <div class="stage" id="stage">
+    <canvas id="canvas" width="800" height="480"></canvas>
+  </div>
+
+  <div class="controls">
+    <button id="play">Play</button>
+    <button id="pause">Pause</button>
+    <button id="stop">Stop</button>
+    <label>fit
+      <select id="fit">
+        <option>contain</option><option>cover</option><option>fill</option><option>fitWidth</option><option>fitHeight</option><option>none</option><option>scaleDown</option>
+      </select>
+    </label>
+  </div>
+  <div class="status" id="status"></div>
+
+  <script>
+    const el = (id) => document.getElementById(id);
+    const canvas = el('canvas');
+    const status = (msg, isErr=false) => { el('status').textContent = msg; el('status').className = 'status' + (isErr ? ' err' : ''); };
+    let r = null;
+
+    function applyFit() {
+      if (!r) return;
+      const f = el('fit').value;
+      r.layout = new rive.Layout({ fit: rive.Fit[f.charAt(0).toUpperCase() + f.slice(1)] || rive.Fit.Contain });
+    }
+
+    function populateSelectors() {
+      if (!r) return;
+      const contents = r.contents;
+      const ab = el('artboard'); ab.innerHTML = '<option value="">(default artboard)</option>';
+      (contents.artboards || []).forEach(a => {
+        const o = document.createElement('option'); o.value = a.name; o.textContent = a.name; ab.appendChild(o);
+      });
+      const sm = el('sm'); sm.innerHTML = '<option value="">(no state machine)</option>';
+      const def = (contents.artboards || [])[0];
+      (def && def.stateMachines || []).forEach(s => {
+        const o = document.createElement('option'); o.value = s.name; o.textContent = s.name; sm.appendChild(o);
+      });
+    }
+
+    function load(opts) {
+      if (r) { try { r.cleanup(); } catch {} r = null; }
+      const config = {
+        canvas: canvas,
+        autoplay: true,
+        stateMachines: opts.sm || undefined,
+        artboard: opts.artboard || undefined,
+        layout: new rive.Layout({ fit: rive.Fit.Contain }),
+        onLoad: () => {
+          r.resizeDrawingSurfaceToCanvas();
+          populateSelectors();
+          applyFit();
+          const c = r.contents;
+          const ab = (c.artboards || [])[0];
+          status('Loaded.  Artboards: ' + (c.artboards || []).length + (ab ? '  •  State machines: ' + (ab.stateMachines || []).length + '  •  Animations: ' + (ab.animations || []).length : ''));
+        },
+        onLoadError: (e) => status('Load error: ' + (e && e.message ? e.message : e), true),
+      };
+      if (opts.src) config.src = opts.src;
+      else if (opts.buffer) config.buffer = opts.buffer;
+      try { r = new rive.Rive(config); } catch (e) { status('Error: ' + e.message, true); }
+    }
+
+    el('loadUrl').onclick = () => {
+      const u = el('url').value.trim();
+      if (!u) return status('Paste a URL first', true);
+      load({ src: u });
+    };
+    el('file').onchange = (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => load({ buffer: reader.result });
+      reader.readAsArrayBuffer(f);
+    };
+    el('artboard').onchange = () => {
+      const u = el('url').value.trim();
+      load({ src: u, artboard: el('artboard').value, sm: el('sm').value });
+    };
+    el('sm').onchange = () => {
+      const u = el('url').value.trim();
+      load({ src: u, artboard: el('artboard').value, sm: el('sm').value });
+    };
+    el('fit').onchange = applyFit;
+    el('play').onclick = () => r && r.play();
+    el('pause').onclick = () => r && r.pause();
+    el('stop').onclick = () => r && r.stop();
+    el('bgToggle').onclick = () => el('stage').classList.toggle('dark');
+    window.addEventListener('resize', () => r && r.resizeDrawingSurfaceToCanvas());
+
+    // Auto-load default sample
+    load({ src: el('url').value });
+  </script>
+</body>
+</html>

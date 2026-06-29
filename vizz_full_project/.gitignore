@@ -1,0 +1,44 @@
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Node
+node_modules/
+.next/
+.turbo/
+out/
+*.tsbuildinfo
+
+# Build artifacts
+apps/api/alembic/__pycache__/
+apps/worker-manim/.manim/
+apps/worker-remotion/build/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local data (volumes are managed by docker; this is for accidental host writes)
+data/
+*.log
+
+# Generated types
+packages/shared-types/dist/
+packages/shared-types/src/generated/

@@ -1,0 +1,83 @@
+# ──────────────────────────────────────────────────────────────
+# Vizz — production overlay
+#
+# Use:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+#
+# Overrides vs the base file:
+#   • Caddy listens on your real hostname (set VIZZ_DOMAIN in .env)
+#     and auto-provisions a Let's Encrypt cert.
+#   • Public S3 URL points at the real domain (served behind Caddy via
+#     a /files/* path → minio:9000).
+#   • Postgres / Redis / MinIO no longer expose ports on the host —
+#     they're only reachable on the internal docker network.
+#   • Resource limits per service (sane defaults; tune for your VPS).
+#   • API service hides /dev/* routes (see VIZZ_ENABLE_DEV).
+# ──────────────────────────────────────────────────────────────
+
+services:
+  caddy:
+    volumes:
+      - ./infra/caddy/Caddyfile.prod:/etc/caddy/Caddyfile:ro
+    environment:
+      VIZZ_DOMAIN: ${VIZZ_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL}
+
+  postgres:
+    ports: []
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+
+  redis:
+    ports: []
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+
+  minio:
+    ports: []
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+
+  api:
+    ports: []
+    environment:
+      VIZZ_ENABLE_DEV: "false"
+      # Public origin used for CORS — set in .env on the VPS
+      CORS_ORIGINS: ${VIZZ_PUBLIC_ORIGIN}
+      # MinIO is now served behind Caddy at /files
+      S3_PUBLIC_URL: ${VIZZ_PUBLIC_ORIGIN}/files
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+
+  worker-manim:
+    environment:
+      S3_PUBLIC_URL: ${VIZZ_PUBLIC_ORIGIN}/files
+    deploy:
+      resources:
+        limits:
+          memory: 4g
+
+  worker-remotion:
+    environment:
+      S3_PUBLIC_URL: ${VIZZ_PUBLIC_ORIGIN}/files
+    deploy:
+      resources:
+        limits:
+          memory: 2g
+
+  web:
+    environment:
+      NEXT_PUBLIC_API_BASE: ${VIZZ_PUBLIC_ORIGIN}/api
+      SERVER_API_BASE: http://api:8000
+    deploy:
+      resources:
+        limits:
+          memory: 1g

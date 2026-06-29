@@ -1,0 +1,26 @@
+{
+  "name": "vizz",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Vizz — tell your story, we'll animate it. Monorepo root.",
+  "packageManager": "pnpm@9.12.0",
+  "scripts": {
+    "infra:up": "docker compose up -d postgres redis minio minio-init caddy",
+    "infra:down": "docker compose down",
+    "infra:logs": "docker compose logs -f postgres redis minio caddy",
+    "infra:status": "docker compose ps",
+    "api:build": "docker compose build api",
+    "api:up": "docker compose up -d api",
+    "api:logs": "docker compose logs -f api",
+    "api:restart": "docker compose restart api",
+    "db:migrate": "docker compose exec api alembic upgrade head",
+    "db:downgrade": "docker compose exec api alembic downgrade -1",
+    "db:revision": "docker compose exec api alembic revision --autogenerate -m",
+    "db:seed": "docker compose exec api python -m vizz_api.scripts.seed",
+    "db:psql": "docker compose exec postgres psql -U vizz -d vizz",
+    "all:up": "docker compose up -d"
+  },
+  "devDependencies": {
+    "turbo": "^2.3.0"
+  }
+}

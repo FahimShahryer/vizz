@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Lottie Engine Test</title>
+  <script src="https://unpkg.com/lottie-web@5.12.2/build/player/lottie.min.js"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; padding: 24px; background: #0f0f0f; color: #eee; }
+    h1 { margin: 0 0 4px; font-size: 18px; font-weight: 600; }
+    .sub { color: #888; font-size: 13px; margin-bottom: 20px; }
+    .row { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+    input[type=text], select { flex: 1; min-width: 240px; padding: 8px 10px; background: #1a1a1a; border: 1px solid #333; color: #eee; border-radius: 4px; font: inherit; }
+    input[type=file] { color: #aaa; }
+    button { padding: 8px 14px; background: #2a6df4; border: 0; color: white; border-radius: 4px; font: inherit; cursor: pointer; }
+    button.secondary { background: #2a2a2a; }
+    button:hover { filter: brightness(1.15); }
+    .stage { background: #fff; border-radius: 6px; padding: 16px; min-height: 480px; display: flex; align-items: center; justify-content: center; margin-top: 8px; }
+    .stage.dark { background: #1a1a1a; }
+    #anim { width: 100%; height: 480px; }
+    .controls { display: flex; gap: 12px; align-items: center; margin-top: 12px; color: #aaa; font-size: 13px; }
+    .controls label { display: flex; align-items: center; gap: 6px; }
+    .status { margin-top: 10px; font-size: 12px; color: #777; min-height: 16px; }
+    .err { color: #ff7070; }
+    a { color: #6ab0ff; }
+  </style>
+</head>
+<body>
+  <h1>Lottie Engine Test</h1>
+  <div class="sub">
+    Drop a .json file, paste a direct URL, or pick a bundled sample.
+    Grab samples from <a href="https://lottiefiles.com/featured-free-animations" target="_blank">lottiefiles.com</a> — click an animation, choose "Lottie JSON", copy the direct URL.
+  </div>
+
+  <div class="row">
+    <input type="text" id="url" placeholder="Direct URL to a Lottie .json file" />
+    <button id="loadUrl">Load URL</button>
+  </div>
+  <div class="row">
+    <input type="file" id="file" accept=".json,application/json" />
+    <select id="renderer">
+      <option value="svg">renderer: svg (default, vector)</option>
+      <option value="canvas">renderer: canvas</option>
+      <option value="html">renderer: html</option>
+    </select>
+    <button class="secondary" id="bgToggle">Toggle bg</button>
+  </div>
+
+  <div class="stage" id="stage">
+    <div id="anim"></div>
+  </div>
+
+  <div class="controls">
+    <button id="play">Play</button>
+    <button id="pause">Pause</button>
+    <button id="stop">Stop</button>
+    <label>Speed <input type="range" id="speed" min="0.25" max="3" step="0.25" value="1" /> <span id="speedVal">1x</span></label>
+    <label><input type="checkbox" id="loop" checked /> loop</label>
+  </div>
+  <div class="status" id="status"></div>
+
+  <script>
+    const el = (id) => document.getElementById(id);
+    const status = (msg, isErr=false) => { el('status').textContent = msg; el('status').className = 'status' + (isErr ? ' err' : ''); };
+    let anim = null;
+
+    function load(source) {
+      if (anim) { anim.destroy(); anim = null; }
+      const config = {
+        container: el('anim'),
+        renderer: el('renderer').value,
+        loop: el('loop').checked,
+        autoplay: true,
+      };
+      if (typeof source === 'string') config.path = source;
+      else config.animationData = source;
+      try {
+        anim = lottie.loadAnimation(config);
+        anim.setSpeed(parseFloat(el('speed').value));
+        anim.addEventListener('DOMLoaded', () => status('Loaded. Frames: ' + anim.totalFrames + '  •  FPS: ' + anim.frameRate));
+        anim.addEventListener('data_failed', () => status('Failed to load animation (bad JSON?)', true));
+      } catch (e) {
+        status('Error: ' + e.message, true);
+      }
+    }
+
+    el('loadUrl').onclick = () => {
+      const u = el('url').value.trim();
+      if (!u) return status('Paste a URL first', true);
+      load(u);
+    };
+    el('file').onchange = (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = () => { try { load(JSON.parse(r.result)); } catch (err) { status('Invalid JSON: ' + err.message, true); } };
+      r.readAsText(f);
+    };
+    el('play').onclick = () => anim && anim.play();
+    el('pause').onclick = () => anim && anim.pause();
+    el('stop').onclick = () => anim && anim.stop();
+    el('speed').oninput = (e) => { el('speedVal').textContent = e.target.value + 'x'; if (anim) anim.setSpeed(parseFloat(e.target.value)); };
+    el('loop').onchange = (e) => { if (anim) anim.loop = e.target.checked; };
+    el('renderer').onchange = () => { const u = el('url').value.trim(); if (u) load(u); };
+    el('bgToggle').onclick = () => el('stage').classList.toggle('dark');
+  </script>
+</body>
+</html>

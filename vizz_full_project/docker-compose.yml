@@ -1,0 +1,237 @@
+# ──────────────────────────────────────────────────────────────
+# Vizz — base compose (laptop / dev / production-parity local)
+#
+# Step 1 brings up infra only (postgres, redis, minio, minio-init,
+# caddy). App services (api, worker-manim, worker-remotion, web)
+# are defined in this file but will be added/uncommented in later
+# steps as their Dockerfiles land.
+# ──────────────────────────────────────────────────────────────
+
+name: vizz
+
+services:
+  # ─── Postgres ────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: vizz-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - vizz_net
+
+  # ─── Redis ───────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: vizz-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - vizz_net
+
+  # ─── MinIO (S3-compatible object storage) ────────────────────
+  minio:
+    image: quay.io/minio/minio:latest
+    container_name: vizz-minio
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - vizz_net
+
+  # ─── MinIO init (sidecar: creates buckets once, then exits) ──
+  minio-init:
+    image: quay.io/minio/mc:latest
+    container_name: vizz-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_RENDERS_BUCKET: ${MINIO_RENDERS_BUCKET}
+      MINIO_ASSETS_BUCKET: ${MINIO_ASSETS_BUCKET}
+    entrypoint: >
+      /bin/sh -c "
+      set -e;
+      mc alias set vizz http://minio:9000 $$MINIO_ROOT_USER $$MINIO_ROOT_PASSWORD;
+      mc mb --ignore-existing vizz/$$MINIO_RENDERS_BUCKET;
+      mc mb --ignore-existing vizz/$$MINIO_ASSETS_BUCKET;
+      mc anonymous set download vizz/$$MINIO_RENDERS_BUCKET;
+      echo 'minio-init: buckets ready';
+      "
+    networks:
+      - vizz_net
+
+  # ─── Caddy (reverse proxy / TLS later) ───────────────────────
+  caddy:
+    image: caddy:2-alpine
+    container_name: vizz-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - vizz_net
+
+  # ─── API (FastAPI + LangChain agent gateway) ─────────────────
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    container_name: vizz-api
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # In-container connection strings (override host-facing .env values).
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "${API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health',timeout=2).status==200 else 1)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+    networks:
+      - vizz_net
+
+  # ─── Worker — Manim (Python + Manim CE + ffmpeg + LaTeX) ─────
+  worker-manim:
+    build:
+      context: ./apps/worker-manim
+      dockerfile: Dockerfile
+    container_name: vizz-worker-manim
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      WORKER_CONSUMER_NAME: worker-manim-1
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    networks:
+      - vizz_net
+
+  # ─── Worker — Remotion (Node + Chromium) ────────────────────
+  worker-remotion:
+    build:
+      context: ./apps/worker-remotion
+      dockerfile: Dockerfile
+    container_name: vizz-worker-remotion
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      WORKER_CONSUMER_NAME: worker-remotion-1
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    networks:
+      - vizz_net
+
+  # ─── Worker — Mermaid (Node + Chromium via Puppeteer) ───────
+  worker-mermaid:
+    build:
+      context: ./apps/worker-mermaid
+      dockerfile: Dockerfile
+    container_name: vizz-worker-mermaid
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      WORKER_CONSUMER_NAME: worker-mermaid-1
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    networks:
+      - vizz_net
+
+  # ─── Web (Next.js frontend) ──────────────────────────────────
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+    container_name: vizz-web
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+      NEXT_PUBLIC_API_BASE: /api
+      SERVER_API_BASE: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+    expose:
+      - "3000"
+    networks:
+      - vizz_net
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  vizz_net:
+    driver: bridge

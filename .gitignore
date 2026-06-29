@@ -1,0 +1,39 @@
+# ── Secrets (NEVER commit) ───────────────────────────────────────────────
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials*
+
+# ── Dependencies / virtualenvs (regenerable) ─────────────────────────────
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pnpm-store/
+
+# ── Build / cache output (regenerable) ───────────────────────────────────
+.next/
+dist/
+build/
+.turbo/
+*.tsbuildinfo
+
+# ── Generated media / run outputs ────────────────────────────────────────
+outputs/
+
+# ── Bundled binary toolchain (downloadable, ~600MB) ──────────────────────
+tools/ffmpeg/
+*.exe
+*.dll
+
+# ── Disabled nested git repos (history of the test sandboxes; files are
+#    still backed up as normal folders — see .git_disabled_backup) ─────────
+.git_disabled_backup/
+
+# ── OS / editor cruft ────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini

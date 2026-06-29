@@ -1,0 +1,43 @@
+# Production Caddyfile — auto-TLS via Let's Encrypt.
+#
+# Required env (passed in from docker-compose.prod.yml):
+#   VIZZ_DOMAIN  — e.g.  vizz.example.com
+#   ACME_EMAIL   — email Let's Encrypt uses for cert notifications
+#
+# Routes:
+#   /api/*    → FastAPI service (with SSE-friendly streaming)
+#   /files/*  → MinIO (renders bucket is anonymous-download)
+#   /healthz  → Caddy liveness
+#   *  → Next.js front-end
+
+{
+	email {$ACME_EMAIL}
+}
+
+{$VIZZ_DOMAIN} {
+	encode gzip zstd
+
+	handle_path /api/* {
+		reverse_proxy api:8000 {
+			flush_interval -1
+		}
+	}
+
+	handle_path /files/* {
+		reverse_proxy minio:9000
+	}
+
+	respond /healthz "vizz caddy ok" 200
+
+	# Catch-all → web container
+	reverse_proxy web:3000
+
+	# Sensible security headers
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "geolocation=(), camera=(), microphone=()"
+		-Server
+	}
+}

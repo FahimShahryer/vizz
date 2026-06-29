@@ -1,0 +1,20 @@
+# Caddyfile (Step 9 — web app online)
+#
+# Routes:
+#   /api/*    → FastAPI service (api:8000) with streaming flush for SSE
+#   /healthz  → Caddy's own liveness probe
+#   * (root)  → Next.js (web:3000)
+
+:80 {
+	# Forward `/api/<path>` → `api:8000/<path>`
+	handle_path /api/* {
+		reverse_proxy api:8000 {
+			flush_interval -1
+		}
+	}
+
+	respond /healthz "vizz caddy ok" 200
+
+	# Catch-all → Next.js front-end
+	reverse_proxy web:3000
+}
